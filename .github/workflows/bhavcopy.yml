@@ -1,0 +1,35 @@
+name: Bhavcopy check
+
+on:
+  schedule:
+    # Minute 30 of every UTC hour is 1:00, 2:00, 3:00 India time.
+    - cron: "30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bhavcopy-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore known chats
+        uses: actions/cache@v4
+        with:
+          path: bhavcopy_bot/chats.json
+          key: bhavcopy-chats-${{ github.run_id }}
+          restore-keys: |
+            bhavcopy-chats-
+      - name: Check NSE and message Telegram
+        env:
+          BHAVCOPY_BOT_TOKEN: ${{ secrets.BHAVCOPY_BOT_TOKEN }}
+          BHAVCOPY_CHAT_ID: ${{ secrets.BHAVCOPY_CHAT_ID }}
+        run: python bhavcopy_bot/service.py --once
