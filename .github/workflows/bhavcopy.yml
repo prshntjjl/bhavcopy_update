@@ -24,7 +24,7 @@ jobs:
       - name: Restore known chats
         uses: actions/cache@v4
         with:
-          path: bhavcopy_bot/chats.json
+          path: chats.json
           key: bhavcopy-chats-${{ github.run_id }}
           restore-keys: |
             bhavcopy-chats-
@@ -32,4 +32,4 @@ jobs:
         env:
           BHAVCOPY_BOT_TOKEN: ${{ secrets.BHAVCOPY_BOT_TOKEN }}
           BHAVCOPY_CHAT_ID: ${{ secrets.BHAVCOPY_CHAT_ID }}
-        run: python bhavcopy_bot/service.py --once
+        run: python service.py --once
