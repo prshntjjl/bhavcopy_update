@@ -1,8 +1,9 @@
-"""Tell Telegram whether the NSE bhavcopy is up, at every exact IST hour.
+"""Tell Telegram whether the NSE bhavcopy is up.
 
-PythonAnywhere always-on task, from the folder that contains this file:
+Checks run Monday to Friday, every 15 minutes from 15:30 to 23:59 IST.
+Saturday and Sunday are quiet. A status that was already sent is not sent again.
 
-    python3 /home/USERNAME/bhavcopy_bot/service.py
+    python3 service.py --once
 
 The bot token stays in .env next to this file. This is a different bot from
 the relative-strength alerts.
@@ -28,6 +29,10 @@ except Exception:
 ROOT = Path(__file__).resolve().parent
 ENV_PATH = ROOT / ".env"
 CHATS_PATH = ROOT / "chats.json"
+STATE_PATH = ROOT / "state.json"
+DEFINITE = frozenset({"available", "not on NSE yet"})
+WINDOW_START = 15 * 60 + 30
+WINDOW_END = 23 * 60 + 59
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Accept": "*/*",
@@ -74,10 +79,57 @@ def save_chats(chats: list[str], path: Path = CHATS_PATH) -> None:
     os.chmod(path, 0o600)
 
 
-def next_hour(now: datetime) -> datetime:
-    """The following exact hour. A time already on :00:00 waits until the next one."""
-    base = now.replace(minute=0, second=0, microsecond=0)
-    return base + timedelta(hours=1)
+def load_state(path: Path = STATE_PATH) -> dict:
+    empty = {"fingerprint": "", "sent": [], "offset": None}
+    if not path.exists():
+        return empty
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return empty
+    if not isinstance(raw, dict):
+        return empty
+    sent = raw.get("sent")
+    offset = raw.get("offset")
+    return {
+        "fingerprint": str(raw.get("fingerprint") or ""),
+        "sent": [str(item) for item in sent if str(item)] if isinstance(sent, list) else [],
+        "offset": offset if isinstance(offset, int) else None,
+    }
+
+
+def save_state(state: dict, path: Path = STATE_PATH) -> None:
+    path.write_text(json.dumps(state), encoding="utf-8")
+    os.chmod(path, 0o600)
+
+
+def in_window(now: datetime) -> bool:
+    """Monday–Friday, 15:30 through 23:59 IST."""
+    if now.weekday() >= 5:
+        return False
+    minutes = now.hour * 60 + now.minute
+    return WINDOW_START <= minutes <= WINDOW_END
+
+
+def next_check(now: datetime) -> datetime:
+    """The next 15-minute mark inside the window, or the next weekday 15:30."""
+    if in_window(now):
+        slot = (now.minute // 15 + 1) * 15
+        if slot >= 60:
+            candidate = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        else:
+            candidate = now.replace(minute=slot, second=0, microsecond=0)
+        if in_window(candidate):
+            return candidate
+    day = now.date()
+    if now.weekday() < 5:
+        start = datetime(day.year, day.month, day.day, 15, 30, tzinfo=now.tzinfo)
+        if now < start:
+            return start
+    day += timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return datetime(day.year, day.month, day.day, 15, 30, tzinfo=now.tzinfo)
 
 
 def session_for(day: date) -> tuple[date, str | None]:
@@ -116,12 +168,21 @@ def format_report(now: datetime, session: date, note: str | None, cash: str, fut
     return "\n".join(lines)
 
 
-def build_report(now: datetime | None = None) -> str:
-    moment = now or datetime.now(IST)
-    session, note = session_for(moment.date())
+def probe(now: datetime) -> tuple[date, str | None, str, str]:
+    session, note = session_for(now.date())
     stamp = session.strftime("%Y%m%d")
     cash = bhavcopy_status(CM_URL.format(stamp=stamp))
     futures = bhavcopy_status(FO_URL.format(stamp=stamp))
+    return session, note, cash, futures
+
+
+def status_key(session: date, cash: str, futures: str) -> str:
+    return f"{session.isoformat()}|{cash}|{futures}"
+
+
+def build_report(now: datetime | None = None) -> str:
+    moment = now or datetime.now(IST)
+    session, note, cash, futures = probe(moment)
     return format_report(moment, session, note, cash, futures)
 
 
@@ -187,12 +248,12 @@ def send_message(token: str, chat_id: str, text: str) -> None:
     _api(token, "sendMessage", payload={"chat_id": chat_id, "text": text, "disable_web_page_preview": True})
 
 
-def publish(token: str, chats: list[str], text: str) -> int:
-    delivered = 0
+def publish(token: str, chats: list[str], text: str) -> list[str]:
+    delivered: list[str] = []
     for chat_id in chats:
         try:
             send_message(token, chat_id, text)
-            delivered += 1
+            delivered.append(chat_id)
         except Exception as exc:
             detail = str(exc).lower()
             if "blocked" in detail or "not found" in detail or "deactivated" in detail:
@@ -212,15 +273,39 @@ def with_seed(chats: list[str]) -> list[str]:
     return chats
 
 
-def run_once(token: str) -> str:
-    """One NSE check and one Telegram send. GitHub Actions calls this, then exits."""
-    chats = with_seed(refresh_chats(token, None)[0])
+def run_once(token: str, now: datetime | None = None) -> str:
+    """One NSE check. GitHub Actions calls this, then exits."""
+    moment = now or datetime.now(IST)
+    state = load_state()
+    chats, offset = refresh_chats(token, state.get("offset"))
+    chats = with_seed(chats)
+    state["offset"] = offset
+    if not in_window(moment):
+        save_state(state)
+        return "outside the weekday 15:30–23:59 IST window"
     if not chats:
+        save_state(state)
         return "waiting for someone to press Start on the bhavcopy bot"
-    text = build_report()
-    delivered = publish(token, chats, text)
+    session, note, cash, futures = probe(moment)
+    if cash not in DEFINITE or futures not in DEFINITE:
+        save_state(state)
+        return "NSE did not answer, not sent"
+    key = status_key(session, cash, futures)
+    already = set(state.get("sent") or []) if state.get("fingerprint") == key else set()
+    pending = [chat_id for chat_id in chats if chat_id not in already]
+    if not pending:
+        save_state(state)
+        return "unchanged, not sent"
+    text = format_report(moment, session, note, cash, futures)
+    delivered = publish(token, pending, text)
+    if not delivered:
+        save_state(state)
+        return "send failed"
+    state["fingerprint"] = key
+    state["sent"] = list(dict.fromkeys([*already, *delivered]))
+    save_state(state)
     print(text, flush=True)
-    return f"sent chats={delivered}"
+    return f"sent chats={len(delivered)}"
 
 
 def sleep_until(moment: datetime) -> None:
@@ -235,31 +320,16 @@ def main() -> None:
     env = load_env()
     token = env.get("BHAVCOPY_BOT_TOKEN") or os.environ.get("BHAVCOPY_BOT_TOKEN") or ""
     if not token:
-        raise RuntimeError("BHAVCOPY_BOT_TOKEN is missing from bhavcopy_bot/.env")
-    offset: int | None = None
-    sent_stamp: str | None = None
+        raise RuntimeError("BHAVCOPY_BOT_TOKEN is missing from .env")
     while True:
         try:
-            chats, offset = refresh_chats(token, offset)
-            chats = with_seed(chats)
-            now = datetime.now(IST)
-            stamp = now.strftime("%Y-%m-%dT%H")
-            if not chats:
-                print("waiting for someone to press Start on the bhavcopy bot", flush=True)
-            elif sent_stamp != stamp:
-                text = build_report(now)
-                delivered = publish(token, chats, text)
-                sent_stamp = stamp
-                print(f"sent {stamp} chats={delivered}", flush=True)
-                print(text, flush=True)
+            print(run_once(token), flush=True)
         except Exception as exc:
             print(f"bhavcopy check failed: {exc}", flush=True)
         if not load_chats():
             time.sleep(60)
             continue
-        now = datetime.now(IST)
-        wake = next_hour(now + timedelta(minutes=1)) if now.minute == 0 else next_hour(now)
-        sleep_until(wake)
+        sleep_until(next_check(datetime.now(IST)))
 
 
 if __name__ == "__main__":
@@ -267,7 +337,7 @@ if __name__ == "__main__":
         env = load_env()
         token = env.get("BHAVCOPY_BOT_TOKEN") or os.environ.get("BHAVCOPY_BOT_TOKEN") or ""
         if not token:
-            raise RuntimeError("BHAVCOPY_BOT_TOKEN is missing from bhavcopy_bot/.env")
+            raise RuntimeError("BHAVCOPY_BOT_TOKEN is missing from .env")
         print(run_once(token), flush=True)
     else:
         main()
