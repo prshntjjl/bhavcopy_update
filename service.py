@@ -168,8 +168,18 @@ def format_report(now: datetime, session: date, note: str | None, cash: str, fut
     return "\n".join(lines)
 
 
+def session_day(now: datetime) -> date:
+    """The session whose file can exist. Before 15:30, that is the previous weekday."""
+    day = now.date()
+    if now.weekday() >= 5 or (now.hour * 60 + now.minute) < WINDOW_START:
+        day -= timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day
+
+
 def probe(now: datetime) -> tuple[date, str | None, str, str]:
-    session, note = session_for(now.date())
+    session, note = session_for(session_day(now))
     stamp = session.strftime("%Y%m%d")
     cash = bhavcopy_status(CM_URL.format(stamp=stamp))
     futures = bhavcopy_status(FO_URL.format(stamp=stamp))
@@ -280,7 +290,8 @@ def run_once(token: str, now: datetime | None = None) -> str:
     chats, offset = refresh_chats(token, state.get("offset"))
     chats = with_seed(chats)
     state["offset"] = offset
-    if not in_window(moment):
+    manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    if not in_window(moment) and not manual:
         save_state(state)
         return "outside the weekday 15:30–23:59 IST window"
     if not chats:
