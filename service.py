@@ -327,6 +327,33 @@ def sleep_until(moment: datetime) -> None:
         time.sleep(min(remaining, 30))
 
 
+def watch(token: str) -> None:
+    """One start covers the evening: check every 15 minutes until 23:59 IST."""
+    while True:
+        now = datetime.now(IST)
+        if now.weekday() >= 5:
+            print("weekend, stop", flush=True)
+            return
+        if not in_window(now):
+            start = now.replace(hour=15, minute=30, second=0, microsecond=0)
+            wait = (start - now).total_seconds()
+            if 0 < wait <= 20 * 60:
+                print("waiting for 15:30 IST", flush=True)
+                sleep_until(start)
+                continue
+            print("window closed, stop", flush=True)
+            return
+        try:
+            print(run_once(token), flush=True)
+        except Exception as exc:
+            print(f"bhavcopy check failed: {exc}", flush=True)
+        nxt = next_check(datetime.now(IST))
+        if not in_window(nxt):
+            print("evening finished", flush=True)
+            return
+        sleep_until(nxt)
+
+
 def main() -> None:
     env = load_env()
     token = env.get("BHAVCOPY_BOT_TOKEN") or os.environ.get("BHAVCOPY_BOT_TOKEN") or ""
@@ -344,11 +371,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if "--once" in sys.argv:
-        env = load_env()
-        token = env.get("BHAVCOPY_BOT_TOKEN") or os.environ.get("BHAVCOPY_BOT_TOKEN") or ""
-        if not token:
-            raise RuntimeError("BHAVCOPY_BOT_TOKEN is missing from .env")
+    env = load_env()
+    token = env.get("BHAVCOPY_BOT_TOKEN") or os.environ.get("BHAVCOPY_BOT_TOKEN") or ""
+    if not token:
+        raise RuntimeError("BHAVCOPY_BOT_TOKEN is missing from .env")
+    if "--watch" in sys.argv:
+        watch(token)
+    elif "--once" in sys.argv:
         print(run_once(token), flush=True)
     else:
         main()

@@ -2,11 +2,11 @@ name: Bhavcopy check
 
 on:
   schedule:
-    # Monday–Friday, 15:32–23:47 IST. Off the exact quarter-hour so GitHub is less likely to drop the run.
-    - cron: "32,47 15 * * 1-5"
-      timezone: Asia/Kolkata
-    - cron: "2,17,32,47 16-23 * * 1-5"
-      timezone: Asia/Kolkata
+    # Weekday starts in UTC, which is 15:35, 17:35, and 21:35 IST.
+    # The first start stays up and checks every 15 minutes until 23:59 IST.
+    - cron: "5 10 * * 1-5"
+    - cron: "5 12 * * 1-5"
+    - cron: "5 16 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -14,11 +14,12 @@ permissions:
 
 concurrency:
   group: bhavcopy-check
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,4 +38,9 @@ jobs:
         env:
           BHAVCOPY_BOT_TOKEN: ${{ secrets.BHAVCOPY_BOT_TOKEN }}
           BHAVCOPY_CHAT_ID: ${{ secrets.BHAVCOPY_CHAT_ID }}
-        run: python service.py --once
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            python service.py --watch
+          else
+            python service.py --once
+          fi
