@@ -1,5 +1,6 @@
 .env
 chats.json
 state.json
+dispatch.log
 __pycache__/
 *.pyc
