@@ -348,7 +348,7 @@ def watch(token: str) -> None:
         except Exception as exc:
             print(f"bhavcopy check failed: {exc}", flush=True)
         nxt = next_check(datetime.now(IST))
-        if not in_window(nxt):
+        if nxt.date() != now.date():
             print("evening finished", flush=True)
             return
         sleep_until(nxt)
