@@ -21,7 +21,7 @@ DISPATCH_URL = "https://api.github.com/repos/prshntjjl/bhavcopy_update/actions/w
 
 def github_credentials() -> tuple[str, str]:
     completed = subprocess.run(
-        ["git", "credential", "fill"],
+        ["/usr/local/bin/git", "credential", "fill"],
         input="protocol=https\nhost=github.com\n\n",
         text=True,
         capture_output=True,
