@@ -1,12 +1,12 @@
 """Tell Telegram whether the NSE bhavcopy is up.
 
-Checks run Monday to Friday, every 15 minutes from 15:30 to 23:59 IST.
+GitHub Actions runs this every 15 minutes, Monday to Friday, 15:30–23:59 IST.
 Saturday and Sunday are quiet. A status that was already sent is not sent again.
 
     python3 service.py --once
 
-The bot token stays in .env next to this file. This is a different bot from
-the relative-strength alerts.
+The bot token is the BHAVCOPY_BOT_TOKEN Actions secret. This is a different bot
+from the relative-strength alerts.
 """
 
 from __future__ import annotations

@@ -2,9 +2,11 @@ name: Bhavcopy check
 
 on:
   schedule:
-    # Weekdays, every 15 minutes from 15:35 to 23:50 IST. Minute 5 avoids the top of the hour.
-    - cron: "5,20,35,50 10-17 * * 1-5"
-    - cron: "5,20 18 * * 1-5"
+    # Monday–Friday, 15:30, 15:45, then every 15 minutes through 23:45 IST.
+    - cron: "30,45 15 * * 1-5"
+      timezone: "Asia/Kolkata"
+    - cron: "*/15 16-23 * * 1-5"
+      timezone: "Asia/Kolkata"
   workflow_dispatch:
 
 permissions:
