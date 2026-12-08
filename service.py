@@ -1,7 +1,9 @@
 """Tell Telegram whether the NSE bhavcopy is up.
 
-GitHub Actions runs this every 15 minutes, Monday to Friday, 15:30–23:59 IST.
-Saturday and Sunday are quiet. A status that was already sent is not sent again.
+GitHub Actions starts this on weekday mornings and evenings. A start that
+lands before 15:30 waits for the evening, then checks every 15 minutes until
+23:59 IST. A late start still sends the latest session once. Saturday and
+Sunday only catch up Friday if that result was never sent.
 
     python3 service.py --once
 
@@ -290,10 +292,6 @@ def run_once(token: str, now: datetime | None = None) -> str:
     chats, offset = refresh_chats(token, state.get("offset"))
     chats = with_seed(chats)
     state["offset"] = offset
-    manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-    if not in_window(moment) and not manual:
-        save_state(state)
-        return "outside the weekday 15:30–23:59 IST window"
     if not chats:
         save_state(state)
         return "waiting for someone to press Start on the bhavcopy bot"
@@ -328,27 +326,38 @@ def sleep_until(moment: datetime) -> None:
 
 
 def watch(token: str) -> None:
-    """One start covers the evening: check every 15 minutes until 23:59 IST."""
+    """Stay up for this evening once GitHub starts the job, even if the start is late."""
+    deadline = datetime.now(IST) + timedelta(hours=5, minutes=45)
     while True:
         now = datetime.now(IST)
+        if now >= deadline:
+            print("watch time limit", flush=True)
+            return
         if now.weekday() >= 5:
+            try:
+                print(run_once(token), flush=True)
+            except Exception as exc:
+                print(f"bhavcopy check failed: {exc}", flush=True)
             print("weekend, stop", flush=True)
             return
         if not in_window(now):
             start = now.replace(hour=15, minute=30, second=0, microsecond=0)
-            wait = (start - now).total_seconds()
-            if 0 < wait <= 20 * 60:
+            try:
+                print(run_once(token), flush=True)
+            except Exception as exc:
+                print(f"bhavcopy check failed: {exc}", flush=True)
+            if now < start <= deadline and (start - now).total_seconds() <= 5 * 3600:
                 print("waiting for 15:30 IST", flush=True)
                 sleep_until(start)
                 continue
-            print("window closed, stop", flush=True)
+            print("outside window, stop", flush=True)
             return
         try:
             print(run_once(token), flush=True)
         except Exception as exc:
             print(f"bhavcopy check failed: {exc}", flush=True)
         nxt = next_check(datetime.now(IST))
-        if nxt.date() != now.date():
+        if nxt.date() != now.date() or nxt > deadline:
             print("evening finished", flush=True)
             return
         sleep_until(nxt)

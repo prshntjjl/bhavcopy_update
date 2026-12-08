@@ -2,10 +2,11 @@ name: Bhavcopy check
 
 on:
   schedule:
-    # Monday–Friday, 15:30, 15:45, then every 15 minutes through 23:45 IST.
-    - cron: "30,45 15 * * 1-5"
+    # Weekday starts in India time. GitHub may deliver these late.
+    # The job that does start stays up and checks every 15 minutes through 23:59.
+    - cron: "7 8,11,14,15,17,19,21 * * 1-5"
       timezone: "Asia/Kolkata"
-    - cron: "*/15 16-23 * * 1-5"
+    - cron: "37 16,18,20,22 * * 1-5"
       timezone: "Asia/Kolkata"
   workflow_dispatch:
 
@@ -19,7 +20,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,4 +39,4 @@ jobs:
         env:
           BHAVCOPY_BOT_TOKEN: ${{ secrets.BHAVCOPY_BOT_TOKEN }}
           BHAVCOPY_CHAT_ID: ${{ secrets.BHAVCOPY_CHAT_ID }}
-        run: python service.py --once
+        run: python service.py --watch
