@@ -1,9 +1,9 @@
 """Tell Telegram whether the NSE bhavcopy is up.
 
-GitHub Actions starts this on weekday mornings and evenings. A start that
-lands before 15:30 waits for the evening, then checks every 15 minutes until
-23:59 IST. A late start still sends the latest session once. Saturday and
-Sunday only catch up Friday if that result was never sent.
+GitHub Actions starts this at 16:30 IST, Monday to Friday, and the job then
+checks every 15 minutes until 23:59 IST. A later start the same evening
+continues those checks. Saturday and Sunday only catch up Friday if that
+result was never sent.
 
     python3 service.py --once
 
@@ -33,7 +33,7 @@ ENV_PATH = ROOT / ".env"
 CHATS_PATH = ROOT / "chats.json"
 STATE_PATH = ROOT / "state.json"
 DEFINITE = frozenset({"available", "not on NSE yet"})
-WINDOW_START = 15 * 60 + 30
+WINDOW_START = 16 * 60 + 30
 WINDOW_END = 23 * 60 + 59
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
@@ -106,7 +106,7 @@ def save_state(state: dict, path: Path = STATE_PATH) -> None:
 
 
 def in_window(now: datetime) -> bool:
-    """Monday–Friday, 15:30 through 23:59 IST."""
+    """Monday–Friday, 16:30 through 23:59 IST."""
     if now.weekday() >= 5:
         return False
     minutes = now.hour * 60 + now.minute
@@ -114,7 +114,7 @@ def in_window(now: datetime) -> bool:
 
 
 def next_check(now: datetime) -> datetime:
-    """The next 15-minute mark inside the window, or the next weekday 15:30."""
+    """The next 15-minute mark inside the window, or the next weekday 16:30."""
     if in_window(now):
         slot = (now.minute // 15 + 1) * 15
         if slot >= 60:
@@ -125,13 +125,13 @@ def next_check(now: datetime) -> datetime:
             return candidate
     day = now.date()
     if now.weekday() < 5:
-        start = datetime(day.year, day.month, day.day, 15, 30, tzinfo=now.tzinfo)
+        start = datetime(day.year, day.month, day.day, WINDOW_START // 60, WINDOW_START % 60, tzinfo=now.tzinfo)
         if now < start:
             return start
     day += timedelta(days=1)
     while day.weekday() >= 5:
         day += timedelta(days=1)
-    return datetime(day.year, day.month, day.day, 15, 30, tzinfo=now.tzinfo)
+    return datetime(day.year, day.month, day.day, WINDOW_START // 60, WINDOW_START % 60, tzinfo=now.tzinfo)
 
 
 def session_for(day: date) -> tuple[date, str | None]:
@@ -171,7 +171,7 @@ def format_report(now: datetime, session: date, note: str | None, cash: str, fut
 
 
 def session_day(now: datetime) -> date:
-    """The session whose file can exist. Before 15:30, that is the previous weekday."""
+    """The session whose file can exist. Before 16:30, that is the previous weekday."""
     day = now.date()
     if now.weekday() >= 5 or (now.hour * 60 + now.minute) < WINDOW_START:
         day -= timedelta(days=1)
@@ -341,13 +341,13 @@ def watch(token: str) -> None:
             print("weekend, stop", flush=True)
             return
         if not in_window(now):
-            start = now.replace(hour=15, minute=30, second=0, microsecond=0)
+            start = now.replace(hour=WINDOW_START // 60, minute=WINDOW_START % 60, second=0, microsecond=0)
             try:
                 print(run_once(token), flush=True)
             except Exception as exc:
                 print(f"bhavcopy check failed: {exc}", flush=True)
-            if now < start <= deadline and (start - now).total_seconds() <= 5 * 3600:
-                print("waiting for 15:30 IST", flush=True)
+            if now < start <= deadline and (start - now).total_seconds() <= 30 * 60:
+                print("waiting for 16:30 IST", flush=True)
                 sleep_until(start)
                 continue
             print("outside window, stop", flush=True)
