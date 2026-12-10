@@ -2,15 +2,13 @@ name: Bhavcopy check
 
 on:
   schedule:
-    # Monday–Friday, 16:30 IST. The job checks every 15 minutes until 23:59.
-    # 22:15 covers the last part after GitHub's six-hour job limit.
-    - cron: "30 16 * * 1-5"
+    # Monday–Friday 15:45 IST. The job checks every 15 minutes until 23:00.
+    # 21:45 continues after GitHub's six-hour limit on the 15:45 job.
+    - cron: "45 15 * * 1-5"
       timezone: "Asia/Kolkata"
-    - cron: "0 18 * * 1-5"
+    - cron: "45 18 * * 1-5"
       timezone: "Asia/Kolkata"
-    - cron: "0 20 * * 1-5"
-      timezone: "Asia/Kolkata"
-    - cron: "15 22 * * 1-5"
+    - cron: "45 21 * * 1-5"
       timezone: "Asia/Kolkata"
   workflow_dispatch:
 

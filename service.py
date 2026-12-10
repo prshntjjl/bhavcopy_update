@@ -1,7 +1,7 @@
 """Tell Telegram whether the NSE bhavcopy is up.
 
-GitHub Actions starts this at 16:30 IST, Monday to Friday, and the job then
-checks every 15 minutes until 23:59 IST. A later start the same evening
+GitHub Actions starts this at 15:45 IST, Monday to Friday, and the job then
+checks every 15 minutes until 23:00 IST. A later start the same evening
 continues those checks. Saturday and Sunday only catch up Friday if that
 result was never sent.
 
@@ -33,8 +33,8 @@ ENV_PATH = ROOT / ".env"
 CHATS_PATH = ROOT / "chats.json"
 STATE_PATH = ROOT / "state.json"
 DEFINITE = frozenset({"available", "not on NSE yet"})
-WINDOW_START = 16 * 60 + 30
-WINDOW_END = 23 * 60 + 59
+WINDOW_START = 15 * 60 + 45
+WINDOW_END = 23 * 60
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Accept": "*/*",
@@ -106,7 +106,7 @@ def save_state(state: dict, path: Path = STATE_PATH) -> None:
 
 
 def in_window(now: datetime) -> bool:
-    """Monday–Friday, 16:30 through 23:59 IST."""
+    """Monday–Friday, 15:45 through 23:00 IST."""
     if now.weekday() >= 5:
         return False
     minutes = now.hour * 60 + now.minute
@@ -114,7 +114,7 @@ def in_window(now: datetime) -> bool:
 
 
 def next_check(now: datetime) -> datetime:
-    """The next 15-minute mark inside the window, or the next weekday 16:30."""
+    """The next 15-minute mark inside the window, or the next weekday 15:45."""
     if in_window(now):
         slot = (now.minute // 15 + 1) * 15
         if slot >= 60:
@@ -171,7 +171,7 @@ def format_report(now: datetime, session: date, note: str | None, cash: str, fut
 
 
 def session_day(now: datetime) -> date:
-    """The session whose file can exist. Before 16:30, that is the previous weekday."""
+    """The session whose file can exist. Before 15:45, that is the previous weekday."""
     day = now.date()
     if now.weekday() >= 5 or (now.hour * 60 + now.minute) < WINDOW_START:
         day -= timedelta(days=1)
@@ -325,14 +325,14 @@ def sleep_until(moment: datetime) -> None:
         time.sleep(min(remaining, 30))
 
 
+def _clock(now: datetime, minutes: int) -> datetime:
+    return now.replace(hour=minutes // 60, minute=minutes % 60, second=0, microsecond=0)
+
+
 def watch(token: str) -> None:
-    """Stay up for this evening once GitHub starts the job, even if the start is late."""
-    deadline = datetime.now(IST) + timedelta(hours=5, minutes=45)
+    """Check every 15 minutes from 15:45 until 23:00 IST."""
     while True:
         now = datetime.now(IST)
-        if now >= deadline:
-            print("watch time limit", flush=True)
-            return
         if now.weekday() >= 5:
             try:
                 print(run_once(token), flush=True)
@@ -340,24 +340,28 @@ def watch(token: str) -> None:
                 print(f"bhavcopy check failed: {exc}", flush=True)
             print("weekend, stop", flush=True)
             return
-        if not in_window(now):
-            start = now.replace(hour=WINDOW_START // 60, minute=WINDOW_START % 60, second=0, microsecond=0)
+        start = _clock(now, WINDOW_START)
+        end = _clock(now, WINDOW_END)
+        if now < start:
+            if (start - now).total_seconds() <= 20 * 60:
+                print("waiting for 15:45 IST", flush=True)
+                sleep_until(start)
+                continue
             try:
                 print(run_once(token), flush=True)
             except Exception as exc:
                 print(f"bhavcopy check failed: {exc}", flush=True)
-            if now < start <= deadline and (start - now).total_seconds() <= 30 * 60:
-                print("waiting for 16:30 IST", flush=True)
-                sleep_until(start)
-                continue
-            print("outside window, stop", flush=True)
+            print("before 15:45 IST, stop", flush=True)
+            return
+        if now > end:
+            print("evening finished", flush=True)
             return
         try:
             print(run_once(token), flush=True)
         except Exception as exc:
             print(f"bhavcopy check failed: {exc}", flush=True)
         nxt = next_check(datetime.now(IST))
-        if nxt.date() != now.date() or nxt > deadline:
+        if nxt.date() != now.date() or nxt > end:
             print("evening finished", flush=True)
             return
         sleep_until(nxt)
