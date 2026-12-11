@@ -343,16 +343,9 @@ def watch(token: str) -> None:
         start = _clock(now, WINDOW_START)
         end = _clock(now, WINDOW_END)
         if now < start:
-            if (start - now).total_seconds() <= 20 * 60:
-                print("waiting for 15:45 IST", flush=True)
-                sleep_until(start)
-                continue
-            try:
-                print(run_once(token), flush=True)
-            except Exception as exc:
-                print(f"bhavcopy check failed: {exc}", flush=True)
-            print("before 15:45 IST, stop", flush=True)
-            return
+            print("before 15:45 IST, waiting", flush=True)
+            sleep_until(start)
+            continue
         if now > end:
             print("evening finished", flush=True)
             return
