@@ -2,13 +2,15 @@ name: Bhavcopy check
 
 on:
   schedule:
-    # Monday–Friday 15:45 IST. The job checks every 15 minutes until 23:00.
+    # Every day at 15:45, 18:45, and 21:45 IST, including Saturday and Sunday.
+    # A weekend clock stops without an NSE check. A Sunday schedule that
+    # GitHub starts on Monday continues, because Monday is a weekday.
     # 21:45 continues after GitHub's six-hour limit on the 15:45 job.
-    - cron: "45 15 * * 1-5"
+    - cron: "45 15 * * *"
       timezone: "Asia/Kolkata"
-    - cron: "45 18 * * 1-5"
+    - cron: "45 18 * * *"
       timezone: "Asia/Kolkata"
-    - cron: "45 21 * * 1-5"
+    - cron: "45 21 * * *"
       timezone: "Asia/Kolkata"
   workflow_dispatch:
 

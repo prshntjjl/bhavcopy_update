@@ -1,9 +1,9 @@
 """Tell Telegram whether the NSE bhavcopy is up.
 
-GitHub Actions starts this at 15:45 IST, Monday to Friday, and the job then
-checks every 15 minutes until 23:00 IST. A later start the same evening
-continues those checks. Saturday and Sunday only catch up Friday if that
-result was never sent.
+GitHub Actions starts this at 15:45, 18:45, and 21:45 IST every day, including
+Saturday and Sunday. On a weekend the job stops without calling NSE. A Sunday
+schedule that GitHub starts on Monday continues, because Monday is a weekday,
+and then checks every 15 minutes from 15:45 until 23:00 IST.
 
     python3 service.py --once
 
@@ -330,14 +330,15 @@ def _clock(now: datetime, minutes: int) -> datetime:
 
 
 def watch(token: str) -> None:
-    """Check every 15 minutes from 15:45 until 23:00 IST."""
+    """Check every 15 minutes from 15:45 until 23:00 IST on weekdays.
+
+    Saturday and Sunday stop without an NSE check. The day is read from the
+    clock when the job is actually running, so a Sunday schedule that GitHub
+    starts on Monday keeps going.
+    """
     while True:
         now = datetime.now(IST)
         if now.weekday() >= 5:
-            try:
-                print(run_once(token), flush=True)
-            except Exception as exc:
-                print(f"bhavcopy check failed: {exc}", flush=True)
             print("weekend, stop", flush=True)
             return
         start = _clock(now, WINDOW_START)
