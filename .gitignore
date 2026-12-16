@@ -4,3 +4,4 @@ state.json
 dispatch.log
 __pycache__/
 *.pyc
+node_modules/

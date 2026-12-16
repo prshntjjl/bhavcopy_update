@@ -39,6 +39,8 @@ jobs:
           key: bhavcopy-chats-${{ github.run_id }}
           restore-keys: |
             bhavcopy-chats-
+      - name: Install state store
+        run: npm install --omit=dev
       - name: Check NSE and message Telegram
         env:
           BHAVCOPY_BOT_TOKEN: ${{ secrets.BHAVCOPY_BOT_TOKEN }}

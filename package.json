@@ -1,0 +1,7 @@
+{
+  "name": "bhavcopy-bot",
+  "private": true,
+  "dependencies": {
+    "@actions/cache": "^4.0.0"
+  }
+}

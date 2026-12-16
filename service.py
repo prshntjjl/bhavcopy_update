@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -100,9 +101,47 @@ def load_state(path: Path = STATE_PATH) -> dict:
     }
 
 
+_state_restored = False
+_state_seq = 0
+
+
+def _on_github() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def restore_saved_state() -> None:
+    """Load the availability note stored by an earlier run, including one GitHub cut off."""
+    global _state_restored
+    if _state_restored or not _on_github():
+        _state_restored = True
+        return
+    _state_restored = True
+    run_id = os.environ.get("GITHUB_RUN_ID", "0")
+    subprocess.run(
+        ["node", "cache_state.js", "restore", f"bhavcopy-state-{run_id}-lookup"],
+        cwd=ROOT,
+        check=False,
+    )
+
+
+def store_saved_state() -> None:
+    """Remember the latest availability immediately, so a later run does not send it again."""
+    global _state_seq
+    if not _on_github():
+        return
+    _state_seq += 1
+    run_id = os.environ.get("GITHUB_RUN_ID", "0")
+    subprocess.run(
+        ["node", "cache_state.js", "save", f"bhavcopy-state-{run_id}-{_state_seq}"],
+        cwd=ROOT,
+        check=False,
+    )
+
+
 def save_state(state: dict, path: Path = STATE_PATH) -> None:
     path.write_text(json.dumps(state), encoding="utf-8")
     os.chmod(path, 0o600)
+    store_saved_state()
 
 
 def in_window(now: datetime) -> bool:
@@ -189,6 +228,7 @@ def probe(now: datetime) -> tuple[date, str | None, str, str]:
 
 
 def status_key(session: date, cash: str, futures: str) -> str:
+    """Availability of that day's copy. The clock is not part of the comparison."""
     return f"{session.isoformat()}|{cash}|{futures}"
 
 
@@ -287,6 +327,7 @@ def with_seed(chats: list[str]) -> list[str]:
 
 def run_once(token: str, now: datetime | None = None) -> str:
     """One NSE check. GitHub Actions calls this, then exits."""
+    restore_saved_state()
     moment = now or datetime.now(IST)
     state = load_state()
     chats, offset = refresh_chats(token, state.get("offset"))
